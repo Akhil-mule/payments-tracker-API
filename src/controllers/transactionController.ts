@@ -71,6 +71,12 @@ export const removeTransaction = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
 
+    if (!id) {
+      return res.status(400).json({
+        message: "Transaction id is required"
+      });
+    }
+
     const deletedTransaction = await deleteTransaction(id);
 
     if (!deletedTransaction) {

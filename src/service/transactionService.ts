@@ -14,8 +14,14 @@ export const createTransaction = async (
   return transaction;
 };
 
-export const getAllTransactions = async () => {
-  return await TransactionModel.find().sort({ createdAt: -1 });
+export const getAllTransactions = async (type?: string) => {
+  const filter: Record<string, string> = {};
+
+  if (type) {
+    filter.type = type;
+  }
+
+  return await TransactionModel.find(filter).sort({ createdAt: -1 });
 };
 
 export const getBalance = async () => {
