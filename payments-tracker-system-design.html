@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Payments Tracker API — System Design</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Bebas+Neue&family=Syne:wght@400;600;800&display=swap');
+
+*{margin:0;padding:0;box-sizing:border-box;}
+
+:root{
+  --bg:#080B10;
+  --card:#0E1219;
+  --border:rgba(255,255,255,0.07);
+  --green:#00E5A0;
+  --blue:#4FC3F7;
+  --yellow:#FFD166;
+  --red:#FF4D6D;
+  --purple:#C084FC;
+  --white:#EEF0F4;
+  --dim:#4A5568;
+  --dimmer:#2D3748;
+}
+
+body{
+  background:var(--bg);
+  color:var(--white);
+  font-family:'Syne',sans-serif;
+  overflow:hidden;
+  width:100vw;height:100vh;
+  user-select:none;
+}
+
+/* grain */
+body::after{
+  content:'';position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+  pointer-events:none;z-index:999;opacity:0.5;
+}
+
+/* grid bg */
+body::before{
+  content:'';position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(0,229,160,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,229,160,0.03) 1px, transparent 1px);
+  background-size:48px 48px;
+  pointer-events:none;z-index:0;
+}
+
+#progressBar{
+  position:fixed;top:0;left:0;height:2px;
+  background:linear-gradient(90deg,var(--green),var(--blue));
+  z-index:200;transition:width 0.4s ease;
+  box-shadow:0 0 16px var(--green);
+}
+
+.chapter{
+  position:fixed;top:20px;left:24px;
+  font-family:'DM Mono',monospace;font-size:10px;
+  letter-spacing:3px;color:var(--dim);z-index:100;
+  text-transform:uppercase;
+}
+
+.stage{width:100vw;height:100vh;position:relative;z-index:1;}
+
+.slide{
+  position:absolute;inset:0;
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  padding:40px 24px;
+  opacity:0;transition:opacity 0.5s ease;
+  pointer-events:none;
+}
+.slide.active{opacity:1;pointer-events:all;}
+
+/* controls */
+#controls{
+  position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:12px;z-index:100;
+}
+.ctrl-btn{
+  background:rgba(255,255,255,0.05);
+  border:1px solid var(--border);
+  color:var(--white);padding:9px 20px;border-radius:100px;
+  font-family:'DM Mono',monospace;font-size:11px;cursor:pointer;
+  transition:all 0.2s;letter-spacing:1px;
+}
+.ctrl-btn:hover{background:rgba(0,229,160,0.1);border-color:var(--green);}
+#playBtn{background:var(--green);color:#080B10;border:none;font-weight:500;}
+#playBtn:hover{background:#00ffb3;}
+#slideCounter{font-family:'DM Mono',monospace;font-size:11px;color:var(--dim);letter-spacing:2px;}
+
+/* ===== SLIDE 0: TITLE ===== */
+#s0{background:radial-gradient(ellipse at 40% 50%, #001A0F 0%, #080B10 65%);}
+.s0-tag{
+  font-family:'DM Mono',monospace;font-size:10px;letter-spacing:4px;
+  color:var(--green);border:1px solid rgba(0,229,160,0.25);
+  padding:5px 16px;border-radius:100px;margin-bottom:24px;
+  background:rgba(0,229,160,0.05);
+}
+.s0-title{
+  font-family:'Bebas Neue',cursive;
+  font-size:clamp(52px,11vw,96px);
+  line-height:0.92;letter-spacing:3px;text-align:center;
+  color:var(--white);
+}
+.s0-title span{color:var(--green);}
+.s0-sub{
+  font-family:'DM Mono',monospace;font-size:12px;
+  color:var(--dim);letter-spacing:3px;margin-top:14px;text-align:center;
+}
+.s0-stack{
+  display:flex;gap:10px;margin-top:28px;flex-wrap:wrap;justify-content:center;
+}
+.pill{
+  background:rgba(255,255,255,0.05);border:1px solid var(--border);
+  border-radius:100px;padding:5px 14px;
+  font-family:'DM Mono',monospace;font-size:11px;color:var(--dim);
+  letter-spacing:1px;
+}
+.pill.hi{border-color:rgba(79,195,247,0.3);color:var(--blue);background:rgba(79,195,247,0.06);}
+
+/* ===== SLIDE LABEL ===== */
+.slide-label{
+  font-family:'DM Mono',monospace;font-size:10px;
+  letter-spacing:4px;color:var(--green);
+  text-transform:uppercase;margin-bottom:20px;
+  display:flex;align-items:center;gap:8px;
+}
+.slide-label::before{content:'';width:24px;height:1px;background:var(--green);}
+.slide-h{
+  font-family:'Bebas Neue',cursive;
+  font-size:clamp(32px,6vw,58px);
+  letter-spacing:2px;color:var(--white);margin-bottom:28px;text-align:center;
+}
+
+/* ===== SLIDE 1: REQUIREMENTS ===== */
+.req-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:620px;width:100%;}
+.req-card{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:14px;padding:18px 20px;
+  opacity:0;transform:translateY(18px);
+  transition:all 0.4s ease;
+}
+.req-card.show{opacity:1;transform:translateY(0);}
+.req-card:hover{border-color:rgba(0,229,160,0.2);}
+.req-icon{font-size:22px;margin-bottom:8px;}
+.req-title{font-size:13px;font-weight:700;color:var(--green);margin-bottom:4px;}
+.req-desc{font-size:11px;color:var(--dim);line-height:1.6;font-family:'DM Mono',monospace;}
+
+/* ===== SLIDE 2: ARCHITECTURE ===== */
+.arch-wrap{width:min(700px,94vw);display:flex;flex-direction:column;align-items:center;gap:0;}
+.arch-row{display:flex;align-items:center;justify-content:center;gap:16px;margin:4px 0;}
+.arch-box{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:12px;padding:11px 18px;text-align:center;min-width:110px;
+  opacity:0;transform:scale(0.85);
+  transition:all 0.4s cubic-bezier(0.175,0.885,0.32,1.275);
+}
+.arch-box.show{opacity:1;transform:scale(1);}
+.arch-box.g{border-color:rgba(0,229,160,0.35);color:var(--green);}
+.arch-box.b{border-color:rgba(79,195,247,0.35);color:var(--blue);}
+.arch-box.y{border-color:rgba(255,209,102,0.35);color:var(--yellow);}
+.arch-box.p{border-color:rgba(192,132,252,0.35);color:var(--purple);}
+.arch-box.r{border-color:rgba(255,77,109,0.35);color:var(--red);}
+.arch-lbl{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;opacity:0.5;margin-bottom:3px;}
+.arch-name{font-size:12px;font-weight:700;}
+.arch-arr{font-size:16px;color:var(--dimmer);opacity:0;transition:opacity 0.4s ease;}
+.arch-arr.show{opacity:1;}
+.arch-vl{width:1px;height:24px;background:linear-gradient(to bottom,rgba(0,229,160,0.2),transparent);opacity:0;transition:opacity 0.4s ease;}
+.arch-vl.show{opacity:1;}
+
+/* ===== SLIDE 3: API ENDPOINTS ===== */
+.endpoints{width:min(660px,94vw);display:flex;flex-direction:column;gap:10px;}
+.ep{
+  display:flex;align-items:center;gap:14px;
+  background:var(--card);border:1px solid var(--border);
+  border-radius:14px;padding:14px 20px;
+  opacity:0;transform:translateX(-16px);
+  transition:all 0.4s ease;
+}
+.ep.show{opacity:1;transform:translateX(0);}
+.ep-method{
+  font-family:'DM Mono',monospace;font-size:11px;font-weight:500;
+  padding:4px 10px;border-radius:6px;letter-spacing:1px;min-width:52px;text-align:center;
+}
+.ep-method.get{background:rgba(79,195,247,0.12);color:var(--blue);border:1px solid rgba(79,195,247,0.2);}
+.ep-method.post{background:rgba(0,229,160,0.1);color:var(--green);border:1px solid rgba(0,229,160,0.2);}
+.ep-path{font-family:'DM Mono',monospace;font-size:13px;color:var(--white);flex:1;}
+.ep-desc{font-size:11px;color:var(--dim);font-family:'DM Mono',monospace;text-align:right;}
+.ep-badge{
+  font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;
+  padding:3px 8px;border-radius:100px;
+}
+.ep-badge.new{background:rgba(0,229,160,0.08);color:var(--green);border:1px solid rgba(0,229,160,0.15);}
+
+/* ===== SLIDE 4: DATA FLOW ===== */
+.flow-wrap{width:min(640px,94vw);display:flex;flex-direction:column;gap:0;}
+.flow-step{
+  display:flex;align-items:flex-start;gap:18px;
+  padding:0 0 22px;position:relative;
+  opacity:0;transform:translateX(-16px);
+  transition:all 0.45s ease;
+}
+.flow-step.show{opacity:1;transform:translateX(0);}
+.flow-step::after{
+  content:'';position:absolute;left:20px;top:42px;
+  width:1px;height:calc(100% - 22px);
+  background:linear-gradient(to bottom,rgba(0,229,160,0.2),transparent);
+}
+.flow-step:last-child::after{display:none;}
+.flow-num{
+  width:40px;height:40px;flex-shrink:0;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-family:'DM Mono',monospace;font-size:12px;
+  border:1.5px solid var(--green);color:var(--green);
+  background:rgba(0,229,160,0.06);
+}
+.flow-body{padding-top:8px;}
+.flow-title{font-size:14px;font-weight:700;color:var(--white);margin-bottom:3px;}
+.flow-detail{font-size:11px;font-family:'DM Mono',monospace;color:var(--dim);line-height:1.6;}
+.flow-code{
+  display:inline-block;margin-top:5px;
+  background:rgba(79,195,247,0.07);border:1px solid rgba(79,195,247,0.15);
+  color:var(--blue);font-family:'DM Mono',monospace;font-size:10px;
+  padding:3px 9px;border-radius:6px;
+}
+
+/* ===== SLIDE 5: DATA MODEL ===== */
+.model-wrap{width:min(640px,94vw);display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+.model-card{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:16px;padding:20px;
+  opacity:0;transform:translateY(16px);
+  transition:all 0.4s ease;
+}
+.model-card.show{opacity:1;transform:translateY(0);}
+.model-card-title{
+  font-family:'DM Mono',monospace;font-size:10px;
+  letter-spacing:2px;color:var(--green);margin-bottom:14px;
+  text-transform:uppercase;
+}
+.field{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;}
+.field-name{font-family:'DM Mono',monospace;font-size:12px;color:var(--white);}
+.field-type{
+  font-family:'DM Mono',monospace;font-size:10px;
+  padding:2px 8px;border-radius:4px;letter-spacing:0.5px;
+}
+.ft-str{background:rgba(0,229,160,0.08);color:var(--green);}
+.ft-num{background:rgba(79,195,247,0.08);color:var(--blue);}
+.ft-enum{background:rgba(255,209,102,0.08);color:var(--yellow);}
+.ft-date{background:rgba(192,132,252,0.08);color:var(--purple);}
+.calc-row{
+  display:flex;align-items:center;gap:10px;
+  margin-bottom:8px;
+  font-family:'DM Mono',monospace;font-size:11px;
+}
+.calc-label{color:var(--dim);flex:1;}
+.calc-val{padding:3px 9px;border-radius:6px;font-size:10px;}
+.cv-g{background:rgba(0,229,160,0.1);color:var(--green);}
+.cv-r{background:rgba(255,77,109,0.1);color:var(--red);}
+.cv-b{background:rgba(79,195,247,0.1);color:var(--blue);}
+
+/* ===== SLIDE 6: TECH DECISIONS ===== */
+.tech-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:640px;width:100%;}
+.tech-card{
+  border-radius:16px;padding:18px 20px;
+  opacity:0;transform:translateY(16px);
+  transition:all 0.4s ease;
+}
+.tech-card.show{opacity:1;transform:translateY(0);}
+.tech-card.pro{background:rgba(0,229,160,0.05);border:1px solid rgba(0,229,160,0.18);}
+.tech-card.con{background:rgba(255,77,109,0.05);border:1px solid rgba(255,77,109,0.18);}
+.tc-label{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:3px;text-transform:uppercase;margin-bottom:10px;}
+.pro .tc-label{color:var(--green);}
+.con .tc-label{color:var(--red);}
+.tc-title{font-size:14px;font-weight:700;margin-bottom:6px;}
+.tc-body{font-size:11px;font-family:'DM Mono',monospace;color:var(--dim);line-height:1.6;}
+
+/* ===== SLIDE 7: CODE ===== */
+.code-section{width:min(660px,94vw);}
+.code-block{
+  background:#060911;border:1px solid rgba(255,255,255,0.07);
+  border-radius:16px;padding:22px 24px;
+  font-family:'DM Mono',monospace;font-size:12px;
+  line-height:1.9;overflow:hidden;
+  opacity:0;transform:translateY(16px);
+  transition:all 0.5s ease;
+}
+.code-block.show{opacity:1;transform:translateY(0);}
+.file-tab{
+  display:inline-flex;align-items:center;gap:8px;
+  background:rgba(255,255,255,0.05);border:1px solid var(--border);
+  border-bottom:none;border-radius:8px 8px 0 0;
+  padding:6px 14px;font-family:'DM Mono',monospace;
+  font-size:10px;color:var(--dim);letter-spacing:1px;
+  margin-bottom:0;
+  opacity:0;transition:opacity 0.4s ease 0.1s;
+}
+.file-tab.show{opacity:1;}
+.kw{color:#FF79C6;}
+.fn{color:#50FA7B;}
+.str{color:#F1FA8C;}
+.num{color:#BD93F9;}
+.cm{color:#3D4F6B;}
+.tp{color:#8BE9FD;}
+.va{color:#FFB86C;}
+
+/* ===== SLIDE 8: FIN ===== */
+#s8{background:radial-gradient(ellipse at 60% 40%, #001A0F, #080B10 65%);}
+.fin-label{
+  font-family:'DM Mono',monospace;font-size:10px;
+  letter-spacing:4px;color:var(--green);margin-bottom:16px;
+}
+.fin-title{
+  font-family:'Bebas Neue',cursive;
+  font-size:clamp(48px,10vw,88px);
+  color:var(--white);letter-spacing:3px;text-align:center;
+  line-height:0.95;
+}
+.fin-title span{color:var(--green);}
+.fin-stats{display:flex;gap:40px;margin:32px 0;}
+.stat{text-align:center;}
+.stat-num{
+  font-family:'Bebas Neue',cursive;font-size:48px;
+  color:var(--green);line-height:1;
+}
+.stat-label{font-family:'DM Mono',monospace;font-size:9px;color:var(--dim);letter-spacing:2px;margin-top:4px;}
+.fin-tags{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;}
+</style>
+</head>
+<body>
+
+<div id="progressBar" style="width:0%"></div>
+<div class="chapter" id="chapterLabel">INTRO</div>
+
+<div class="stage">
+
+<!-- S0: TITLE -->
+<div class="slide active" id="s0">
+  <div class="s0-tag">SYSTEM DESIGN BREAKDOWN</div>
+  <h1 class="s0-title">PAYMENTS<br><span>TRACKER</span><br>API</h1>
+  <p class="s0-sub">BACKEND ARCHITECTURE · 9 SLIDES · AUTO-PLAY</p>
+  <div class="s0-stack">
+    <span class="pill hi">Node.js</span>
+    <span class="pill hi">TypeScript</span>
+    <span class="pill hi">Express</span>
+    <span class="pill">JSON Storage</span>
+    <span class="pill">REST API</span>
+  </div>
+</div>
+
+<!-- S1: REQUIREMENTS -->
+<div class="slide" id="s1">
+  <div class="slide-label">01 — REQUIREMENTS</div>
+  <h2 class="slide-h">What does it need to do?</h2>
+  <div class="req-grid">
+    <div class="req-card" data-delay="0">
+      <div class="req-icon">💸</div>
+      <div class="req-title">Track Transactions</div>
+      <div class="req-desc">Add income and expense entries with title, amount, and type.</div>
+    </div>
+    <div class="req-card" data-delay="100">
+      <div class="req-icon">📊</div>
+      <div class="req-title">Calculate Balance</div>
+      <div class="req-desc">Compute total income, total expenses, and net balance on demand.</div>
+    </div>
+    <div class="req-card" data-delay="200">
+      <div class="req-icon">✅</div>
+      <div class="req-title">Validate Requests</div>
+      <div class="req-desc">Reject malformed payloads. Enforce required fields and types.</div>
+    </div>
+    <div class="req-card" data-delay="300">
+      <div class="req-icon">💾</div>
+      <div class="req-title">Persist Data</div>
+      <div class="req-desc">JSON file storage. Survives server restarts without a DB.</div>
+    </div>
+  </div>
+</div>
+
+<!-- S2: ARCHITECTURE -->
+<div class="slide" id="s2">
+  <div class="slide-label">02 — ARCHITECTURE</div>
+  <h2 class="slide-h">System Components</h2>
+  <div class="arch-wrap">
+    <div class="arch-row">
+      <div class="arch-box g" data-delay="0">
+        <div class="arch-lbl">CLIENT</div>
+        <div class="arch-name">🔌 Postman / HTTP</div>
+      </div>
+    </div>
+    <div class="arch-vl" data-delay="150"></div>
+    <div class="arch-row">
+      <div class="arch-box b" data-delay="200">
+        <div class="arch-lbl">ENTRY POINT</div>
+        <div class="arch-name">⚡ Express App</div>
+      </div>
+    </div>
+    <div class="arch-vl" data-delay="350"></div>
+    <div class="arch-row">
+      <div class="arch-box y" data-delay="400">
+        <div class="arch-lbl">MIDDLEWARE</div>
+        <div class="arch-name">🛡️ Validator</div>
+      </div>
+      <div class="arch-arr" data-delay="480">→</div>
+      <div class="arch-box p" data-delay="500">
+        <div class="arch-lbl">ROUTER</div>
+        <div class="arch-name">🗺️ Routes</div>
+      </div>
+      <div class="arch-arr" data-delay="560">→</div>
+      <div class="arch-box b" data-delay="600">
+        <div class="arch-lbl">HANDLER</div>
+        <div class="arch-name">⚙️ Controller</div>
+      </div>
+    </div>
+    <div class="arch-vl" data-delay="700"></div>
+    <div class="arch-row">
+      <div class="arch-box r" data-delay="800">
+        <div class="arch-lbl">PERSISTENCE</div>
+        <div class="arch-name">📄 data/transactions.json</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- S3: API ENDPOINTS -->
+<div class="slide" id="s3">
+  <div class="slide-label">03 — API SURFACE</div>
+  <h2 class="slide-h">Endpoints</h2>
+  <div class="endpoints">
+    <div class="ep" data-delay="0">
+      <span class="ep-method get">GET</span>
+      <span class="ep-path">/</span>
+      <span class="ep-desc">Health check · 200 OK</span>
+    </div>
+    <div class="ep" data-delay="100">
+      <span class="ep-method post">POST</span>
+      <span class="ep-path">/transactions</span>
+      <span class="ep-desc">Add transaction · returns created entry</span>
+    </div>
+    <div class="ep" data-delay="200">
+      <span class="ep-method get">GET</span>
+      <span class="ep-path">/transactions</span>
+      <span class="ep-desc">List all transactions</span>
+    </div>
+    <div class="ep" data-delay="300">
+      <span class="ep-method get">GET</span>
+      <span class="ep-path">/balance</span>
+      <span class="ep-desc">Income · Expenses · Net balance</span>
+    </div>
+  </div>
+</div>
+
+<!-- S4: DATA FLOW -->
+<div class="slide" id="s4">
+  <div class="slide-label">04 — DATA FLOW</div>
+  <h2 class="slide-h" style="margin-bottom:16px">POST /transactions lifecycle</h2>
+  <div class="flow-wrap">
+    <div class="flow-step" data-delay="0">
+      <div class="flow-num">01</div>
+      <div class="flow-body">
+        <div class="flow-title">Request arrives at Express</div>
+        <div class="flow-detail">JSON body parsed by express.json() middleware. Raw payload available on req.body.</div>
+        <span class="flow-code">{ title, amount, type }</span>
+      </div>
+    </div>
+    <div class="flow-step" data-delay="150">
+      <div class="flow-num">02</div>
+      <div class="flow-body">
+        <div class="flow-title">Validation middleware runs</div>
+        <div class="flow-detail">Required fields checked. Amount must be a positive number. Type must be "income" | "expense".</div>
+        <span class="flow-code">if (!title || !amount || !type) → 400</span>
+      </div>
+    </div>
+    <div class="flow-step" data-delay="300">
+      <div class="flow-num">03</div>
+      <div class="flow-body">
+        <div class="flow-title">Controller builds transaction object</div>
+        <div class="flow-detail">Generates unique ID + timestamp, merges with validated payload.</div>
+        <span class="flow-code">{ id: uuid, ...body, createdAt: Date }</span>
+      </div>
+    </div>
+    <div class="flow-step" data-delay="450">
+      <div class="flow-num">04</div>
+      <div class="flow-body">
+        <div class="flow-title">Write to JSON file</div>
+        <div class="flow-detail">Read existing array → push new entry → fs.writeFileSync back. Returns 201 + new object.</div>
+        <span class="flow-code">fs.writeFileSync(DATA_PATH, JSON.stringify(data))</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- S5: DATA MODEL -->
+<div class="slide" id="s5">
+  <div class="slide-label">05 — DATA MODEL</div>
+  <h2 class="slide-h">Schema & Balance Logic</h2>
+  <div class="model-wrap">
+    <div class="model-card" data-delay="0">
+      <div class="model-card-title">Transaction Object</div>
+      <div class="field">
+        <span class="field-name">id</span>
+        <span class="field-type ft-str">string</span>
+      </div>
+      <div class="field">
+        <span class="field-name">title</span>
+        <span class="field-type ft-str">string</span>
+      </div>
+      <div class="field">
+        <span class="field-name">amount</span>
+        <span class="field-type ft-num">number</span>
+      </div>
+      <div class="field">
+        <span class="field-name">type</span>
+        <span class="field-type ft-enum">"income" | "expense"</span>
+      </div>
+      <div class="field">
+        <span class="field-name">createdAt</span>
+        <span class="field-type ft-date">Date</span>
+      </div>
+    </div>
+    <div class="model-card" data-delay="150">
+      <div class="model-card-title">GET /balance Response</div>
+      <div class="calc-row">
+        <span class="calc-label">totalIncome</span>
+        <span class="calc-val cv-g">sum(income)</span>
+      </div>
+      <div class="calc-row">
+        <span class="calc-label">totalExpense</span>
+        <span class="calc-val cv-r">sum(expense)</span>
+      </div>
+      <div class="calc-row">
+        <span class="calc-label">balance</span>
+        <span class="calc-val cv-b">income − expense</span>
+      </div>
+      <div style="margin-top:14px;font-family:'DM Mono',monospace;font-size:10px;color:var(--dimmer);line-height:1.8;">
+        Computed at read time.<br>
+        No stored aggregates.<br>
+        Always consistent.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- S6: TECH DECISIONS -->
+<div class="slide" id="s6">
+  <div class="slide-label">06 — TECH DECISIONS</div>
+  <h2 class="slide-h">What we chose & why</h2>
+  <div class="tech-grid">
+    <div class="tech-card pro" data-delay="0">
+      <div class="tc-label">✓ TypeScript</div>
+      <div class="tc-title">Type-safe contracts</div>
+      <div class="tc-body">Transaction schema enforced at compile time. Catches bad payloads before they hit the runtime.</div>
+    </div>
+    <div class="tech-card pro" data-delay="100">
+      <div class="tc-label">✓ JSON file storage</div>
+      <div class="tc-title">Zero infra setup</div>
+      <div class="tc-body">No DB, no Docker, no migrations. Perfect for a tracker at this scale. Data survives restarts.</div>
+    </div>
+    <div class="tech-card con" data-delay="200">
+      <div class="tc-label">⚠ Watch out</div>
+      <div class="tc-title">No concurrent writes</div>
+      <div class="tc-body">JSON file writes aren't atomic. Two simultaneous POSTs could corrupt data. Would need a queue or DB at scale.</div>
+    </div>
+    <div class="tech-card con" data-delay="300">
+      <div class="tc-label">⚠ Watch out</div>
+      <div class="tc-title">Balance computed every call</div>
+      <div class="tc-body">GET /balance scans all transactions. Fine at 100 entries. At 1M records, needs a running aggregate.</div>
+    </div>
+  </div>
+</div>
+
+<!-- S7: CODE -->
+<div class="slide" id="s7">
+  <div class="slide-label">07 — CORE LOGIC</div>
+  <h2 class="slide-h" style="margin-bottom:14px">Balance Calculator</h2>
+  <div class="code-section">
+    <div class="file-tab" data-delay="0">📄 src/controllers/balance.ts</div>
+    <div class="code-block" data-delay="100">
+<span class="kw">export const</span> <span class="fn">getBalance</span> = (
+  <span class="va">req</span>: <span class="tp">Request</span>, <span class="va">res</span>: <span class="tp">Response</span>
+) => {
+  <span class="kw">const</span> <span class="va">data</span>: <span class="tp">Transaction[]</span> = <span class="fn">readData</span>();
+
+  <span class="kw">const</span> <span class="va">totalIncome</span> = data
+    .<span class="fn">filter</span>(t => t.type === <span class="str">"income"</span>)
+    .<span class="fn">reduce</span>((sum, t) => sum + t.amount, <span class="num">0</span>);
+
+  <span class="kw">const</span> <span class="va">totalExpense</span> = data
+    .<span class="fn">filter</span>(t => t.type === <span class="str">"expense"</span>)
+    .<span class="fn">reduce</span>((sum, t) => sum + t.amount, <span class="num">0</span>);
+
+  res.<span class="fn">json</span>({
+    totalIncome,
+    totalExpense,
+    balance: totalIncome - totalExpense  <span class="cm">// net</span>
+  });
+};
+    </div>
+  </div>
+</div>
+
+<!-- S8: FIN -->
+<div class="slide" id="s8">
+  <div class="fin-label">SYSTEM DESIGN · COMPLETE</div>
+  <h2 class="fin-title">PAYMENTS<br><span>TRACKER</span><br>API</h2>
+  <div class="fin-stats">
+    <div class="stat"><div class="stat-num">4</div><div class="stat-label">ENDPOINTS</div></div>
+    <div class="stat"><div class="stat-num">3</div><div class="stat-label">LAYERS</div></div>
+    <div class="stat"><div class="stat-num">0</div><div class="stat-label">DB REQUIRED</div></div>
+    <div class="stat"><div class="stat-num">∞</div><div class="stat-label">SCALABILITY</div></div>
+  </div>
+  <div class="fin-tags">
+    <span class="pill hi">Node.js</span>
+    <span class="pill hi">TypeScript</span>
+    <span class="pill hi">Express</span>
+    <span class="pill">REST</span>
+    <span class="pill">JSON Storage</span>
+    <span class="pill">Validation</span>
+  </div>
+</div>
+
+</div><!-- /stage -->
+
+<div id="controls">
+  <button class="ctrl-btn" onclick="prevSlide()">← PREV</button>
+  <button class="ctrl-btn" id="playBtn" onclick="togglePlay()">▶ AUTO</button>
+  <button class="ctrl-btn" onclick="nextSlide()">NEXT →</button>
+  <span id="slideCounter">01 / 09</span>
+</div>
+
+<script>
+const SLIDES = 9;
+const DURATION = 5200;
+let cur = 0, playing = false, timer = null;
+
+const chapters = [
+  'INTRO','REQUIREMENTS','ARCHITECTURE',
+  'API SURFACE','DATA FLOW','DATA MODEL',
+  'TECH DECISIONS','CORE LOGIC','FIN'
+];
+
+function showSlide(n) {
+  document.querySelectorAll('.slide').forEach(s => s.classList.remove('active'));
+  const slide = document.getElementById('s' + n);
+  slide.classList.add('active');
+  document.getElementById('chapterLabel').textContent = chapters[n];
+  document.getElementById('slideCounter').textContent =
+    String(n+1).padStart(2,'0') + ' / ' + String(SLIDES).padStart(2,'0');
+  document.getElementById('progressBar').style.width = ((n+1)/SLIDES*100) + '%';
+  setTimeout(() => animateSlide(n), 100);
+}
+
+function animateSlide(n) {
+  const s = document.getElementById('s' + n);
+  const selectors = [
+    '.req-card','.arch-box','.arch-arr','.arch-vl',
+    '.ep','.flow-step','.model-card','.tech-card',
+    '.code-block','.file-tab'
+  ];
+  s.querySelectorAll(selectors.join(',')).forEach(el => {
+    const d = parseInt(el.dataset.delay) || 0;
+    setTimeout(() => el.classList.add('show'), d);
+  });
+}
+
+function resetSlide(n) {
+  const s = document.getElementById('s' + n);
+  s.querySelectorAll('.req-card,.arch-box,.arch-arr,.arch-vl,.ep,.flow-step,.model-card,.tech-card,.code-block,.file-tab').forEach(el => {
+    el.classList.remove('show');
+  });
+}
+
+function nextSlide() {
+  resetSlide(cur);
+  cur = (cur + 1) % SLIDES;
+  showSlide(cur);
+  if (playing) scheduleNext();
+}
+
+function prevSlide() {
+  stopAuto();
+  resetSlide(cur);
+  cur = (cur - 1 + SLIDES) % SLIDES;
+  showSlide(cur);
+}
+
+function togglePlay() {
+  playing = !playing;
+  document.getElementById('playBtn').textContent = playing ? '⏸ PAUSE' : '▶ AUTO';
+  if (playing) scheduleNext(); else stopAuto();
+}
+
+function scheduleNext() {
+  clearTimeout(timer);
+  timer = setTimeout(() => { if (playing) nextSlide(); }, DURATION);
+}
+
+function stopAuto() {
+  playing = false;
+  clearTimeout(timer);
+  document.getElementById('playBtn').textContent = '▶ AUTO';
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === ' ') { stopAuto(); nextSlide(); }
+  if (e.key === 'ArrowLeft') prevSlide();
+  if (e.key === 'p' || e.key === 'P') togglePlay();
+});
+
+showSlide(0);
+</script>
+</body>
+</html>
